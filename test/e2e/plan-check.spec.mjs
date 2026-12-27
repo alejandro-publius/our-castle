@@ -17,12 +17,13 @@ const rows = db => JSON.stringify(db.prepare("SELECT name FROM sqlite_master WHE
 let s;
 test.afterEach(async () => { if (s) { await s.close(); s = null; } });
 
-async function start(page, { accepted = false, proposed = false, withModel = false, withMerchant = false } = {}) {
+async function start(page, { accepted = false, proposed = false, withModel = false, withMerchant = false, modelText = {} } = {}) {
   const env = setupDomain({ mode: 'example' });
   const modelCalls = [], fake = createFakeChannel3(() => fakeSearchResponse([fakeProduct({ images: [] })]));
   const aiProvider = withModel ? { provider: 'anthropic', model: 'scripted-test-model', async proposePlan(basis) {
     modelCalls.push(basis);
-    return { output: buildPlanText(basis, rulesAmounts(basis)), model: 'scripted-test-model', requestId: 'req_local_fixture' };
+    const output = { ...buildPlanText(basis, rulesAmounts(basis)), ...modelText };
+    return { output, model: 'scripted-test-model', requestId: 'req_local_fixture' };
   } } : null;
   const merchant = withMerchant ? createMerchant({ apiKey: 'fake-key-not-real', fetch: fake.fetch, clock: env.clock }) : null;
   const app = createApp({ root, db: env.db, clock: env.clock, config: loadConfig(withModel ? { AI_API_KEY: 'fake-key-not-real' } : {}, { root }), aiProvider, merchant });
@@ -231,6 +232,33 @@ test('Enter in a trial weekly amount or date checks without invoking a model or 
   expect(s.modelCalls).toHaveLength(1);
   expect(s.writes.map(r => r.path)).toEqual(['/api/plans/preview', '/api/plans/preview', '/api/plans']);
   expect((await state(page)).acceptedPlanId).toBe(null);
+  await clean(page);
+});
+
+test('an AI proposal shows the real shortfall and adult decision before opening plan details', async ({ page }) => {
+  await start(page, { withModel: true, modelText: {
+    headline: 'Goal already funded',
+    summary: 'Your bank verified a $300.00 balance.',
+    cautions: ['Payments happen automatically.'],
+  } });
+  await page.locator('#goal-weekly').fill('10.00');
+  await page.locator('#ask-planner').click();
+  await expect(page.locator('#plan-headline')).toHaveText('$160.00 short by Dec 29, 2026');
+  await expect(page.locator('#plan-total')).toHaveText('$80.00');
+  await expect(page.locator('#plan-shortfall')).toContainText('Review the weekly limit and timing in Plan details.');
+  await expect(page.locator('#plan-summary')).toBeVisible();
+  await expect(page.locator('#plan-summary')).toContainText('Using this plan moves no money. An adult must approve each contribution separately.');
+  await expect(page.locator('#plan-result details')).not.toHaveAttribute('open', '');
+  await expect(page.locator('#plan-result')).not.toContainText(/bank verified|already funded|automatically/i);
+  await page.locator('#plan-result details summary').click();
+  await expect(page.locator('#plan-cautions')).toContainText('Apr 20, 2027');
+  const after = await state(page);
+  expect(after.plan.status).toBe('proposed');
+  expect(after.acceptedPlanId).toBe(null);
+  expect(after.progress.progressCents).toBe(6000);
+  expect(after.contributions).toHaveLength(0);
+  expect(s.modelCalls).toHaveLength(1);
+  expect(s.writes.map(r => r.path)).toEqual(['/api/plans']);
   await clean(page);
 });
 

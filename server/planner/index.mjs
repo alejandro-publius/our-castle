@@ -20,7 +20,13 @@ const SOURCE_LABELS = {
 
 function rowToPlan(row) {
   if (!row) return null;
-  const plan = JSON.parse(row.plan_json);
+  const saved = JSON.parse(row.plan_json);
+  // Older AI plans stored the provider's prose. Rebuild their review from the original facts and
+  // validated weekly amounts on every read, without rewriting the row or substituting today's progress.
+  const plan = row.source === 'ai' ? finalizePlan(saved, JSON.parse(row.basis_json), {
+    source: 'ai', sourceLabel: SOURCE_LABELS.ai, provider: row.provider, model: row.model,
+    providerRequestId: saved.providerRequestId,
+  }) : saved;
   return { ...plan, id: row.id, status: row.status, createdAt: row.created_at, parentId: row.parent_id, inputs: JSON.parse(row.inputs_json) };
 }
 
