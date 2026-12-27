@@ -1,5 +1,5 @@
 import { formatCents } from '../../src/core/rules.js';
-import { allowedAmounts, projectMilestones } from './basis.mjs';
+import { aiScheduleReview, allowedAmounts, projectMilestones } from './basis.mjs';
 
 const MILESTONE_KEYS = new Set(['manor', 'keep', 'castle']);
 const DOLLARS = /\$\s?((?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.(\d{2}))?(?!\d)/g;
@@ -18,7 +18,8 @@ export function dollarFigures(text) {
 
 /**
  * Validate a structured plan proposed by an AI provider against the server's own arithmetic.
- * Returns { ok, issues[] }. Nothing from the provider is trusted until this passes.
+ * Returns { ok, issues[] }. A recognized dollar amount can still be used in a false claim.
+ * Only the schedule is eligible for use. finalizePlan supplies the review text.
  */
 export function validateAiPlan(output, basis) {
   const issues = [];
@@ -49,8 +50,8 @@ export function validateAiPlan(output, basis) {
     list.forEach((entry, i) => {
       const week = i + 1;
       if (!isPlainObject(entry)) { issue('schedule', `Week ${week} is not a valid entry.`); return; }
-      if (entry.week !== week) issue('schedule', `Entry ${week} is labeled week ${entry.week}.`);
-      if (entry.date !== basis.dates[i]) issue('dates', `Week ${week} must be dated ${basis.dates[i]}, not ${entry.date}.`);
+      if (entry.week !== week) issue('schedule', `Entry ${week} must be labeled week ${week}.`);
+      if (entry.date !== basis.dates[i]) issue('dates', `Week ${week} must be dated ${basis.dates[i]}.`);
       if (!Number.isSafeInteger(entry.amountCents)) issue('cents', `Week ${week} must use whole cents.`);
       else if (entry.amountCents < 0) issue('cents', `Week ${week} has a negative amount.`);
       else if (entry.amountCents > basis.weeklyBudgetCents) {
@@ -114,16 +115,22 @@ export function finalizePlan(body, basis, meta) {
   const amounts = body.contributions.map((c) => c.amountCents);
   const plannedCents = amounts.reduce((a, b) => a + b, 0);
   const shortfallCents = basis.remainingCents - plannedCents;
+  const totals = { plannedCents, shortfallCents, feasible: shortfallCents === 0, remainingCents: basis.remainingCents };
+  const projections = projectMilestones(basis, amounts);
+  const ai = meta.source === 'ai';
+  const text = ai ? aiScheduleReview(basis, totals, projections) : body;
   return {
     ...meta,
-    headline: body.headline,
-    summary: body.summary,
-    explanation: body.explanation,
-    cautions: body.cautions,
-    milestoneNotes: body.milestoneNotes,
-    contributions: body.contributions.map((c) => ({ week: c.week, date: c.date, amountCents: c.amountCents, note: typeof c.note === 'string' ? c.note : '' })),
-    totals: { plannedCents, shortfallCents, feasible: shortfallCents === 0, remainingCents: basis.remainingCents },
-    projections: projectMilestones(basis, amounts),
+    headline: text.headline,
+    summary: text.summary,
+    explanation: text.explanation,
+    cautions: text.cautions,
+    milestoneNotes: text.milestoneNotes,
+    contributions: body.contributions.map((c) => ({
+      week: c.week, date: c.date, amountCents: c.amountCents, note: !ai && typeof c.note === 'string' ? c.note : '',
+    })),
+    totals,
+    projections,
     warnings: meta.warnings ?? [],
   };
 }

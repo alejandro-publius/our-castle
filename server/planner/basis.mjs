@@ -126,6 +126,51 @@ export function rulesAmounts(basis) {
   });
 }
 
+function milestoneNotesFor(projections, f) {
+  return projections.map((p) => ({
+    milestone: p.key,
+    note: p.reached ? `${p.name} (${f(p.targetCents)}) is already reached.`
+      : p.week ? `${p.name} (${f(p.targetCents)}) is ${f(p.awayCents)} away, reached in week ${p.week}.`
+        : `${p.name} (${f(p.targetCents)}) is not reached by this schedule.`,
+  }));
+}
+
+/** Household-facing text for a validated AI schedule. Free text, including listing and bill labels, stays out. */
+export function aiScheduleReview(basis, totals, projections) {
+  const f = (c) => formatCents(c, basis.currency);
+  const castle = projections.find((p) => p.key === 'castle');
+  const headline = castle.reached ? 'The goal was already reached'
+    : totals.feasible ? `This schedule reaches the Castle in week ${castle.week}`
+      : `${f(totals.shortfallCents)} short by ${formatDate(basis.planEndDate)}`;
+  const explanation = [
+    `Reported starting progress of ${f(basis.startingCents)} plus ${f(basis.confirmedCents)} in net contributions gave ${f(basis.progressCents)} in tracked progress.`,
+    `The goal was ${f(basis.targetCents)}, leaving ${f(basis.remainingCents)} to cover. The weekly limit was ${f(basis.weeklyBudgetCents)}.`,
+    `The proposed weeks total ${f(totals.plannedCents)}, leaving a shortfall of ${f(totals.shortfallCents)}.`,
+  ];
+  const cautions = [
+    'Check what you can afford. The app tracks goal progress and cannot verify available funds.',
+  ];
+  if (basis.commitments.length) cautions.push('Listed bills stay separate from goal progress. Their payment status is unknown.');
+  if (!totals.feasible) {
+    cautions.push(`Reaching this goal by ${formatDate(basis.targetDate)} would require a weekly limit of at least ${f(basis.requiredWeeklyCents)}.`);
+    if (basis.weeklyBudgetCents === 0) {
+      cautions.push('With a zero weekly limit, changing the date alone cannot close the gap.');
+    } else if (basis.weeksNeeded > MAX_PLAN_WEEKS) {
+      cautions.push(`At ${f(basis.weeklyBudgetCents)} per week this would take ${basis.weeksNeeded} weeks, beyond the ${MAX_PLAN_WEEKS}-week planning limit.`);
+    } else {
+      cautions.push(`At up to ${f(basis.weeklyBudgetCents)} per week, the earliest finish would be ${formatDate(basis.suggestedDate)}.`);
+    }
+  }
+  return {
+    headline,
+    summary: `The AI proposed the weekly amounts. The app calculated a total of ${f(totals.plannedCents)} using the figures from ${formatDate(basis.today)}. `
+      + 'Using this plan moves no money. An adult must approve each contribution separately.',
+    explanation,
+    cautions,
+    milestoneNotes: milestoneNotesFor(projections, f),
+  };
+}
+
 /** Plain-language explanation with arithmetic that only cites figures derived from the inputs. */
 export function buildPlanText(basis, amounts, { edited = false } = {}) {
   const f = (c) => formatCents(c, basis.currency);
@@ -158,13 +203,6 @@ export function buildPlanText(basis, amounts, { edited = false } = {}) {
     explanation.push(`The schedule totals ${f(sum)}, so the shortfall is ${f(Math.max(0, shortfall))}.`);
   }
 
-  const milestoneNotes = projections.map((p) => ({
-    milestone: p.key,
-    note: p.reached ? `${p.name} (${f(p.targetCents)}) is already reached.`
-      : p.week ? `${p.name} (${f(p.targetCents)}) is ${f(p.awayCents)} away, reached in week ${p.week}.`
-        : `${p.name} (${f(p.targetCents)}) is not reached by this schedule.`,
-  }));
-
   const cautions = [
     'Nothing is paid automatically. Each contribution needs an adult’s approval in PayPal.',
     'This tracks progress toward one goal. It is not a bank balance or savings account.',
@@ -182,7 +220,7 @@ export function buildPlanText(basis, amounts, { edited = false } = {}) {
     headline,
     summary,
     explanation,
-    milestoneNotes,
+    milestoneNotes: milestoneNotesFor(projections, f),
     cautions,
     contributions: amounts.map((amountCents, i) => ({ week: i + 1, date: basis.dates[i], amountCents, note: '' })),
     claimedTotals: { plannedCents: sum, shortfallCents: Math.max(0, shortfall), feasible: shortfall <= 0 },

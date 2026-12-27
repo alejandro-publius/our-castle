@@ -5,7 +5,6 @@ import { databaseFile, openDatabase } from './db.mjs';
 import { createApp } from './app.mjs';
 import { createClock } from './household.mjs';
 import { createPayPalSdkClient } from './payments/paypal-sdk-client.mjs';
-import { createPayPalReadTools } from './steward/paypal-tools.mjs';
 import { createAnthropicPlanner } from './planner/anthropic-provider.mjs';
 import { createKitReader } from './kit/reader.mjs';
 import { createKitReranker } from './kit/rerank.mjs';
@@ -17,14 +16,16 @@ import { createVillageSubscriptionsSdk } from './planner/village-subscriptions-s
 const root = fileURLToPath(new URL('../', import.meta.url));
 const { env, envFileLoaded } = readEnvironment({ root });
 const config = loadConfig(env, { root });
+const sandbox = config.payments.mode === 'sandbox';
+// The simulator needs no Agent Toolkit. In sandbox mode a missing module must fail before opening household data.
+const readTools = sandbox ? await import('./steward/paypal-tools.mjs') : null;
 const dbFile = databaseFile(config.dataDir, config.payments.mode, config.access.mode);
 const db = openDatabase(dbFile);
 
-const sandbox = config.payments.mode === 'sandbox';
 // PayPal's official Server SDK for orders, capture and refunds (sandbox environment only).
 const paypal = sandbox ? createPayPalSdkClient({ clientId: config.payments.clientId, clientSecret: config.payments.clientSecret }) : null;
 // PayPal Agent Toolkit, read-only (get_order, list_transactions), for the AI house steward.
-const paypalTools = sandbox ? createPayPalReadTools({ clientId: config.payments.clientId, clientSecret: config.payments.clientSecret }) : null;
+const paypalTools = sandbox ? readTools.createPayPalReadTools({ clientId: config.payments.clientId, clientSecret: config.payments.clientSecret }) : null;
 const live = config.ai.mode === 'live';
 const aiProvider = live ? createAnthropicPlanner({ apiKey: config.ai.apiKey, model: config.ai.model }) : null;
 const stewardAi = live ? { apiKey: config.ai.apiKey, model: config.ai.model } : null;

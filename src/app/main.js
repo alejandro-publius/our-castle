@@ -1189,7 +1189,8 @@ function renderPlanForm() {
   if (!plan.totals.feasible) {
     notes.push(familyPlan
       ? `This family schedule is ${money(plan.totals.shortfallCents)} short of the goal by ${dateLabel(plan.contributions.at(-1).date)}.${familyPlan.finishDate ? ` At these offers the earliest finish is ${dateLabel(familyPlan.finishDate)}; a later date is the family’s choice.` : ''} No one’s offer is raised.`
-      : `This schedule is ${money(plan.totals.shortfallCents)} short of the goal. Raise the weekly amount, move the date, or edit the weeks below.`);
+      : plan.source === 'ai' ? `This schedule is ${money(plan.totals.shortfallCents)} short of the goal. Review the weekly limit and timing in Plan details.`
+        : `This schedule is ${money(plan.totals.shortfallCents)} short of the goal. Raise the weekly amount, move the date, or edit the weeks below.`);
   }
   notes.push(...(plan.warnings ?? []));
   shortfall.hidden = notes.length === 0;

@@ -4,7 +4,7 @@ import { buildPlanText, computeBasis, rulesAmounts } from '../../server/planner/
 import { dollarFigures, validateAiPlan, validateEditedAmounts } from '../../server/planner/validate.mjs';
 import { createPlanner } from '../../server/planner/index.mjs';
 import { PlannerProviderError } from '../../server/planner/anthropic-provider.mjs';
-import { DEMO_GOAL_ID, DEMO_HOUSEHOLD_ID, getGoal, progressFor, updateGoal } from '../../server/household.mjs';
+import { DEMO_GOAL_ID, DEMO_HOUSEHOLD_ID, getGoal, progressFor, setStartingProgress, updateGoal } from '../../server/household.mjs';
 import { setupDomain } from '../helpers/setup.mjs';
 
 const goal = (o = {}) => ({ name: 'Camping trip fund', targetCents: 30000, currency: 'USD', targetDate: '2026-12-29', weeklyBudgetCents: 3000, ...o });
@@ -131,6 +131,44 @@ test('a live provider plan is stored only after validation, with provider and mo
   assert.equal(result.plan.source, 'ai');
   assert.equal(result.plan.model, 'claude-opus-5-5');
   assert.equal(result.plan.providerRequestId, 'req_test');
+});
+
+test('fresh and legacy AI schedules show the same review without rewriting old plan data or changing progress', async (t) => {
+  const ids = { householdId: DEMO_HOUSEHOLD_ID, goalId: DEMO_GOAL_ID };
+  const provider = {
+    provider: 'fixture', model: 'scripted',
+    async proposePlan(basis) {
+      const output = validAiOutput(basis);
+      output.summary = 'The bank verified a $300.00 balance.';
+      output.contributions[0].note = 'Already paid.';
+      return { output, model: 'scripted', requestId: 'fixture-request' };
+    },
+  };
+  const { db, clock, planner } = plannerWith(provider);
+  t.after(() => db.close());
+  const before = progressFor(db, ids.goalId);
+  const { plan } = await planner.propose(ids);
+  const stored = () => db.prepare('SELECT plan_json FROM plans WHERE id = ?').get(plan.id).plan_json;
+  assert.doesNotMatch(stored(), /bank verified|Already paid/);
+  assert.equal(plan.status, 'proposed');
+  assert.equal(planner.accepted(ids.goalId), null);
+  assert.equal(plan.providerRequestId, 'fixture-request');
+
+  // Simulate a row from the previous version. A read must use its saved basis, even after progress changes.
+  const legacy = JSON.parse(stored());
+  legacy.headline = 'Already paid.';
+  legacy.cautions = ['No adult approval required.'];
+  legacy.contributions[0].note = 'Automatic.';
+  const original = JSON.stringify(legacy);
+  db.prepare('UPDATE plans SET plan_json = ? WHERE id = ?').run(original, plan.id);
+  assert.deepEqual(planner.current(ids.goalId), plan);
+  const accepted = planner.accept({ ...ids, planId: plan.id });
+  assert.deepEqual(accepted, { ...plan, status: 'accepted' });
+  assert.deepEqual(progressFor(db, ids.goalId), before);
+  setStartingProgress(db, getGoal(db, ids.goalId), 7500, clock.iso());
+  assert.equal(planner.review(ids.goalId).factsChanged, true);
+  assert.deepEqual(planner.accepted(ids.goalId), accepted);
+  assert.equal(stored(), original);
 });
 
 test('invalid provider output is surfaced, not stored, and a labeled rules fallback is available', async () => {

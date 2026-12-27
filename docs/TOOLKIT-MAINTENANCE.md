@@ -2,6 +2,30 @@
 
 Originally November 5, 2026; dependency inventory reviewed again November 9 on source `9989ee9`. No provider credentials, owner records or live application calls were used.
 
+## December 27, 2026 dependency refresh
+
+A production lockfile audit against the public npm registry listed 15 affected packages before the update. Running `npm update --package-lock-only --ignore-scripts --no-audit axios cross-spawn hono` kept the existing direct pins and version ranges.
+
+| Transitive package | Before | After |
+| --- | --- | --- |
+| axios | 1.21.0 | 1.23.0 |
+| cross-spawn | 7.0.6 | 7.1.2 |
+| hono | 4.13.16 | 4.13.28 |
+
+The updated Axios dependency tree no longer includes `proxy-from-env`. Both PayPal integrations still use their pinned versions. A fresh `npm ci --ignore-scripts --no-audit --no-fund` and `npm ls --omit=dev --all` verified the installed tree. Tests used local fixtures without live model or payment calls.
+
+`npm audit --omit=dev --package-lock-only` then listed **12 affected packages, 11 high and one moderate**. One critical, one moderate and one low finding cleared. The remaining packages are the Toolkit and its AI SDK, LangChain, LangSmith, jsondiffpatch, mathjs, OpenAI, uuid and Zod dependencies. The registry still listed Agent Toolkit 1.11.0 as latest. A non-forced `npm audit fix --omit=dev --package-lock-only --ignore-scripts` on a separate copy left the lockfile unchanged. No overrides were added.
+
+These counts describe the dependency graph on the review date. They do not establish runtime exposure or production readiness. Recheck before deploying. The November review below records the earlier dependency graph and its limits.
+
+## Loading the Toolkit at startup
+
+`npm start` reads the payment mode before importing the steward's Agent Toolkit adapter. Example mode skips that import. Sandbox mode requires the adapter before opening the household database. A missing adapter stops startup. The Server SDK client and the two read tools still initialize in the same order.
+
+This changes which code loads at startup. The Toolkit remains installed, and the lockfile audit still lists **11 high and one moderate**. Other paths such as the MCP server use Zod independently.
+
+Run `node --test test/unit/server-startup.test.mjs test/unit/paypal-read-tools.test.mjs` after installing the locked dependencies. The startup test blocks the Toolkit in fresh processes, checks the simulator can listen on loopback and verifies that sandbox settings fail before creating any household files. The read-tool tests use fake transports to check the sandbox endpoint and the two allowed reads.
+
 ## Read reliability
 
 The installed Agent Toolkit 1.11.0 OpenAI adapter makes its order/reporting reads through Axios without a timeout. Its public tool-call API exposes no per-call cancellation setting. Applying the installed APIMatic resilience context, the server wrapper now limits its wait to **30 seconds** for each read, including authentication. It makes no automatic retry. Timers are cleared on completion/error.

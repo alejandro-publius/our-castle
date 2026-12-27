@@ -168,11 +168,22 @@ Ordinary receipt selection reads existing records. An explicit **Check with PayP
 
 1. The server computes a deterministic **basis** from the household's inputs: remaining cents, the weekly dates before the target date, the maximum reachable amount, planned total, shortfall, required weekly amount, a feasible alternative date and milestone targets.
 2. With an `AI_API_KEY`, `server/planner/anthropic-provider.mjs` calls `claude-opus-5-5` through the official SDK with structured output (`output_config.format` JSON schema), `effort: medium`, and server-side refusal fallback (`fallbacks: "default"`). The prompt contains only the household's inputs, the basis and the list of dollar figures the prose may cite.
-3. `server/planner/validate.mjs` checks the response: shape, exactly one entry per date, whole nonnegative cents within the chosen weekly amount, totals equal to the planned amount, truthful feasibility and shortfall claims, and no dollar figure that is not derived from the inputs. Invalid output is never stored; the household sees the reasons and can choose the labeled rules-based plan.
+3. `server/planner/validate.mjs` checks the response shape, weekly dates, whole cents within the weekly limit, total, feasibility and shortfall. It also checks recognized dollar figures against the inputs. Invalid proposals stay out of storage. The household can choose the labeled rules plan.
+   For a valid AI proposal, only the schedule supplies the weekly amounts. The app calculates the review text, totals and milestone dates from those amounts and the saved facts. It discards the provider's wording, including weekly notes. Reopening an older AI plan reconstructs the review from its original figures without changing the saved record.
 4. Household edits are re-validated and stored as a new "household-edited" plan with server-written arithmetic.
-5. Without a key, the same basis produces a deterministic rules plan, labeled "Example plan (built-in rules, no AI)". It passes the same validator.
+5. Without a key, the same basis produces a deterministic rules plan, labeled "Example plan (built-in rules, no AI)".
 
 The planner proposes only. Each contribution still needs an adult's explicit approval in PayPal.
+
+### Check the AI review offline
+
+Run `node --test test/unit/planner-review.test.mjs` from the repository root with Node 22.16 or newer. This uses synthetic proposals and requires no model, keys or dependency installation.
+
+In one example, a family has tracked $60 toward a $300 goal. Eight $10 weeks leave **$160 short**. A model can write “Your bank has verified a $300.00 balance” using a real figure in the wrong role. Changing that claim or any of five other text fields leaves the review unchanged. As a control, moving six $40 contributions from the first six weeks to the last six moves the projected finish from week 6 to week 8. The visible summary separates choosing a schedule from approving a contribution.
+
+The review offers a later finish date only when the weekly limit can cover the remaining amount within 52 weeks. For $240 left, $4.62 per week can finish in week 52. At $4.61, week 53 is outside the planning limit. A zero weekly limit rules out finishing by moving the date alone.
+
+These checks establish what the app displays for the supplied schedules. They cannot establish affordability, model accuracy on real requests or how well a household understands the review.
 
 ## House steward (AI + PayPal Agent Toolkit, read-only)
 
