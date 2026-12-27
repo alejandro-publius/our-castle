@@ -18,6 +18,14 @@ The updated Axios dependency tree no longer includes `proxy-from-env`. Both PayP
 
 These counts describe the dependency graph on the review date. They do not establish runtime exposure or production readiness. Recheck before deploying. The November review below records the earlier dependency graph and its limits.
 
+## Loading the Toolkit at startup
+
+`npm start` reads the payment mode before importing the steward's Agent Toolkit adapter. Example mode skips that import. Sandbox mode requires the adapter before opening the household database. A missing adapter stops startup. The Server SDK client and the two read tools still initialize in the same order.
+
+This changes which code loads at startup. The Toolkit remains installed, and the lockfile audit still lists **11 high and one moderate**. Other paths such as the MCP server use Zod independently.
+
+Run `node --test test/unit/server-startup.test.mjs test/unit/paypal-read-tools.test.mjs` after installing the locked dependencies. The startup test blocks the Toolkit in fresh processes, checks the simulator can listen on loopback and verifies that sandbox settings fail before creating any household files. The read-tool tests use fake transports to check the sandbox endpoint and the two allowed reads.
+
 ## Read reliability
 
 The installed Agent Toolkit 1.11.0 OpenAI adapter makes its order/reporting reads through Axios without a timeout. Its public tool-call API exposes no per-call cancellation setting. Applying the installed APIMatic resilience context, the server wrapper now limits its wait to **30 seconds** for each read, including authentication. It makes no automatic retry. Timers are cleared on completion/error.
