@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { DEFAULT_KIT_MODEL } from '../../server/config.mjs';
+import { addDays } from '../../server/household.mjs';
 import { createKitReader } from '../../server/kit/reader.mjs';
 import { createFakeOpenAI, fakeReadingReply } from '../helpers/fake-openai.mjs';
 import { createFamily, csrfFetch, familyServer, openTab, person } from './support/family.mjs';
@@ -30,7 +31,7 @@ test('photo corrections survive typed reordering, and literal details stay in th
     expect((await csrfFetch(p.page, 'POST', '/api/setup', { name: 'Example kit family', crest: { field: 'cobalt', charge: 'stag' } })).status).toBe(200);
     const revision = await p.page.evaluate(async () => (await (await fetch('/api/state')).json()).merchantGoalRevision);
     expect((await csrfFetch(p.page, 'PUT', '/api/goal', { name: 'Example camping kit', targetCents: 30000,
-      startingCents: 6000, weeklyBudgetCents: 3000, targetDate: '2026-12-20', expectedGoalRevision: revision })).status).toBe(200);
+      startingCents: 6000, weeklyBudgetCents: 3000, targetDate: addDays(s.clock.today(), 6 * 7), expectedGoalRevision: revision })).status).toBe(200);
     await p.page.waitForFunction(() => window.__ourCastle?.state?.goal?.name === 'Example camping kit');
     await openTab(p.page, 'plan');
     await p.page.locator('#kit-list > summary').click();

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { DEFAULT_KIT_MODEL } from '../../server/config.mjs';
+import { addDays } from '../../server/household.mjs';
 import { createKitReader } from '../../server/kit/reader.mjs';
 import { createFakeOpenAI, fakeReadingReply } from '../helpers/fake-openai.mjs';
 import { accept, createFamily, csrfFetch, familyServer, invite, isLive, openTab, person } from './support/family.mjs';
@@ -51,7 +52,7 @@ test('a family makes its kit list from typed text or a photo, fixes what was mis
     await createFamily(owner, s.origin, 'Rowan');
     expect((await csrfFetch(owner.page, 'POST', '/api/setup', { name: 'House of Rowan', crest: { field: 'cobalt', charge: 'stag' } })).status).toBe(200);
     const revision = await owner.page.evaluate(async () => (await (await fetch('/api/state')).json()).merchantGoalRevision);
-    expect((await csrfFetch(owner.page, 'PUT', '/api/goal', { name: 'Camping gear', targetCents: 30000, startingCents: 6000, weeklyBudgetCents: 3000, targetDate: '2026-12-20', expectedGoalRevision: revision })).status).toBe(200);
+    expect((await csrfFetch(owner.page, 'PUT', '/api/goal', { name: 'Camping gear', targetCents: 30000, startingCents: 6000, weeklyBudgetCents: 3000, targetDate: addDays(s.clock.today(), 6 * 7), expectedGoalRevision: revision })).status).toBe(200);
     const ash = await join('Ash'); await accept(ash, await invite(owner, 'Ash', 'adult'));
     const wren = await join('Wren'); await accept(wren, await invite(owner, 'Wren', 'child'));
     for (const p of people) await isLive(p.page);
